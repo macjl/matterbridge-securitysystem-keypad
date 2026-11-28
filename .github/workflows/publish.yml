@@ -78,5 +78,5 @@ jobs:
           if npm view "$PACKAGE" version >/dev/null 2>&1; then
             echo "$PACKAGE is already published"
           else
-            npm publish dist/*.tgz --access public --tag "$DIST_TAG" --provenance
+            npm publish ./dist/*.tgz --access public --tag "$DIST_TAG" --provenance
           fi
