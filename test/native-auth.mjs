@@ -17,11 +17,17 @@ for (const plugin of plugins) {
   let data;
   for (let attempt = 0; attempt < 80; attempt++) {
     const response = await request('/plugins/' + plugin + '/api/status');
-    assert.equal(response.status, 200);
+    // Matterbridge can return 503 after authentication while the plugin starts.
+    if (response.status === 503) {
+      await delay(250);
+      continue;
+    }
+    assert.equal(response.status, 200, plugin);
     data = await response.json();
     if (!data.error || !data.error.includes('démarre')) break;
     await delay(250);
   }
+  assert.ok(data, `${plugin} did not become ready after login`);
   assert.ifError(data.error);
 }
 const response=await request('/plugins/matterbridge-macjl-securitysystem-keypad/api/settings','POST',{settings:{usbEnabled:false,devicePath:'/dev/input/alarm-keypad',exclusive:true,inputSeconds:20,maxAttempts:4,lockSeconds:30}});
