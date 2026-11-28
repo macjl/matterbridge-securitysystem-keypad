@@ -39,8 +39,16 @@ jobs:
           for platform in linux/amd64 linux/arm64; do
             docker buildx build --platform "$platform" --target native-files --output type=local,dest=. .
           done
-      - name: Install the npm package in stock Matterbridge images
-        run: sh test/run-package.sh amd64 arm64
+      - name: Pack and install in stock Matterbridge images
+        run: |
+          mkdir -p dist
+          archive=$(npm pack --pack-destination dist --quiet)
+          PACKAGE_ARCHIVE="$PWD/dist/$archive" sh test/run-package.sh amd64 arm64
+      - uses: actions/upload-artifact@v7.0.0
+        with:
+          name: npm-archive
+          path: dist/*.tgz
+          if-no-files-found: error
 
   matter-integration:
     runs-on: ubuntu-latest

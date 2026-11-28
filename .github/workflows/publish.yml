@@ -59,8 +59,11 @@ jobs:
           for platform in linux/amd64 linux/arm64; do
             docker buildx build --platform "$platform" --target native-files --output type=local,dest=. .
           done
-      - name: Install the npm package in stock Matterbridge images
-        run: sh test/run-package.sh amd64 arm64
+      - name: Pack and install in stock Matterbridge images
+        run: |
+          mkdir -p dist
+          archive=$(npm pack --pack-destination dist --quiet)
+          PACKAGE_ARCHIVE="$PWD/dist/$archive" sh test/run-package.sh amd64 arm64
 
       - run: npm ci
       - run: npm run check
@@ -75,5 +78,5 @@ jobs:
           if npm view "$PACKAGE" version >/dev/null 2>&1; then
             echo "$PACKAGE is already published"
           else
-            npm publish --access public --tag "$DIST_TAG" --provenance
+            npm publish dist/*.tgz --access public --tag "$DIST_TAG" --provenance
           fi
