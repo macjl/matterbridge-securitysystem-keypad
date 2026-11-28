@@ -40,7 +40,7 @@ try {
   await until(async () => (await api('keypad')).settings && (await api('alarm')).alarm, 'startup');
 
   assert.equal((await ok('keypad')).credentials.length, 0);
-  const native = createRequire(import.meta.url)('/usr/local/lib/node_modules/matterbridge-macjl-securitysystem-keypad/native/evdev.node');
+  const native = createRequire(import.meta.url)(`/usr/local/lib/node_modules/matterbridge-macjl-securitysystem-keypad/native/linux-${process.arch}/evdev.node`);
   assert.throws(() => native.name(-1)); assert.throws(() => native.grab(-1, true));
   assert.equal(native.isKeypad(-1), false);
   assert.deepEqual((await ok('keypad', 'status', { scanUsb: true })).usbDiscovery, { devices: [], error: null });

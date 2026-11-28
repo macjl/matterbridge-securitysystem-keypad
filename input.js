@@ -5,6 +5,17 @@ import { createRequire } from 'node:module';
 import { basename } from 'node:path';
 import { defaultSettings, validDevicePath } from './store.js';
 const require = createRequire(import.meta.url);
+
+function loadEvdev() {
+  if (process.platform !== 'linux') throw new Error('Le clavier USB evdev nécessite Linux.');
+  const packaged = `./native/linux-${process.arch}/evdev.node`;
+  try { return require(packaged); }
+  catch (error) {
+    if (error.code !== 'MODULE_NOT_FOUND') throw error;
+    return require('./native/evdev.node');
+  }
+}
+
 const inputFlags = constants.O_RDONLY | constants.O_NONBLOCK;
 const keyMap = new Map([
   [82, '0'], [79, '1'], [80, '2'], [81, '3'], [75, '4'], [76, '5'], [77, '6'], [71, '7'], [72, '8'], [73, '9'],
@@ -24,7 +35,7 @@ function fingerprint(native, fd, name) {
 }
 
 export async function identifyKeypad(path) {
-  const native = require('./native/evdev.node');
+  const native = loadEvdev();
   const handle = await open(path, inputFlags);
   try {
     if (!(await handle.stat()).isCharacterDevice()) throw new Error('Le périphérique n’est pas une entrée evdev.');
@@ -36,7 +47,7 @@ export async function identifyKeypad(path) {
 
 export async function discoverKeypads(configuredPath) {
   let native;
-  try { native = require('./native/evdev.node'); } catch {}
+  try { native = loadEvdev(); } catch {}
   if (typeof native?.isKeypad !== 'function') return { devices: [], error: 'La détection USB nécessite le module evdev à jour.' };
 
   const locations = ['/dev/input/by-id', '/dev/input/by-path', '/dev/input'];
@@ -99,7 +110,7 @@ export class UsbInput {
     if (this.stopped) return;
     try {
       if (!this.handle) {
-        const native = require('./native/evdev.node');
+        const native = loadEvdev();
         this.handle = await open(this.settings.devicePath, inputFlags);
         if (!(await this.handle.stat()).isCharacterDevice()) throw new Error('Le périphérique n’est pas une entrée evdev.');
         const name = native.name(this.handle.fd);

@@ -3,6 +3,8 @@
 !*.js
 !docker-start.sh
 !native/
+!scripts/
+!scripts/build-native.mjs
 !native/evdev.c
 !apps/
 !apps/frontend/

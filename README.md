@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/macjl/matterbridge-securitysystem-keypad/actions/workflows/ci.yml/badge.svg)](https://github.com/macjl/matterbridge-securitysystem-keypad/actions/workflows/ci.yml)
 
-**Beta 0.2.0-beta.1 · Apache-2.0 · Matterbridge ≥ 3.11.2 · Node.js 24 recommended**
+**Beta 0.2.0-beta.2 · Apache-2.0 · Matterbridge ≥ 3.11.2 · Node.js 24 recommended**
 
 A web keypad and optional Linux USB keypad that authorize local PINs and send Matter commands directly to paired devices.
 
@@ -21,7 +21,7 @@ To control [Alarm](https://github.com/macjl/matterbridge-securitysystem-core), s
 
 ## USB keypad
 
-USB input is optional. On Linux, build the evdev module with `npm run build:usb` using a C compiler and the Node.js and Linux headers. The Docker image builds the module for its architecture.
+USB input is optional. The npm package includes precompiled evdev modules for Linux amd64 and arm64. Install it in the standard Matterbridge container and map the device. Developers can build the local module with `npm run build:usb` using a C compiler and the Node.js and Linux headers.
 
 Pass a dedicated keypad using a mapping such as `--device /dev/input/by-id/DEVICE-event-kbd:/dev/input/alarm-keypad:r`. In **Settings**, enable USB input and select the keypad from the list or enter its path inside the container manually. Use **Refresh keypads** to rescan. Discovery lists readable evdev devices with numeric keys and Enter. Exclusive mode reserves the selected device for the plugin.
 

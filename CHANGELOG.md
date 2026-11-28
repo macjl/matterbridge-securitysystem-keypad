@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.0-beta.2
+
+- Ship precompiled Linux amd64 and arm64 USB modules in the npm package.
+
 ## 0.2.0-beta.1
 
 - Publish under the new npm package name `matterbridge-macjl-securitysystem-keypad`.

@@ -1,6 +1,6 @@
 {
   "name": "matterbridge-macjl-securitysystem-keypad",
-  "version": "0.2.0-beta.1",
+  "version": "0.2.0-beta.2",
   "description": "Local USB and web keypad controlling devices through Matter",
   "type": "module",
   "main": "index.js",
@@ -29,12 +29,14 @@
   },
   "files": [
     "*.js",
-    "native/evdev.c",
     "apps/frontend/build/",
     "README.md",
     "LICENSE",
     "NOTICE",
     "CHANGELOG.md",
+    "native/evdev.c",
+    "native/linux-arm64",
+    "native/linux-x64",
     "scripts/build-native.mjs"
   ],
   "devDependencies": {

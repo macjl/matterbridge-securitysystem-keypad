@@ -119,6 +119,7 @@ window.PluginMessages = {
     "Code from the device’s pairing window": "Code obtenu en ouvrant le jumelage de l’appareil"
   },
   serverEnglish: {
+    "Le clavier USB evdev nécessite Linux.": "The evdev USB keypad requires Linux.",
     "Utilise un chemin stable pour ce clavier USB.": "Use a stable path for this USB keypad.",
     "Le périphérique ne fournit pas les touches du clavier.": "The device does not provide keypad keys.",
     "Préalarme": "Entry delay",
