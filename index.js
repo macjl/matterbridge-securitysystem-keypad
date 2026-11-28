@@ -8,11 +8,11 @@ import { BasicInformationClient, BridgedDeviceBasicInformationClient, OnOffClien
 import { Store, validSettings } from './store.js';
 import { makeCredential, matches } from './credentials.js';
 import { KeypadEngine, selectorPattern } from './engine.js';
-import { UsbInput } from './input.js';
+import { UsbInput, discoverKeypads, identifyKeypad, numberedDevice } from './input.js';
 import { commandsOf, executeOperation, validOperation } from './actions.js';
 import { hasAudioProfiles, readAudioProfiles } from './content.js';
 
-const methods = new Set(['status', 'key', 'clear', 'settings', 'credential', 'remove-credential', 'route', 'remove-route', 'pair-device', 'remove-device']);
+const methods = new Set(['status', 'key', 'clear', 'settings', 'credential', 'remove-credential', 'route', 'remove-route', 'pair-device', 'rename-device', 'remove-device']);
 const publicCredential = ({ id, name, enabled }) => ({ id, name, enabled });
 const fingerprint = (fabric) => createHash('sha256').update(Buffer.from(fabric.rootPublicKey)).update(String(fabric.fabricId)).digest('hex');
 
@@ -52,8 +52,9 @@ class KeypadPlatform extends MatterbridgeDynamicPlatform {
     peer.lifecycle.offline.on(() => this.connected.delete(peer.id));
   }
 
-  label(peer, endpoint) {
-    const direct = endpoint.maybeStateOf(BridgedDeviceBasicInformationClient)?.nodeLabel || endpoint.maybeStateOf(BasicInformationClient)?.nodeLabel;
+  accessoryLabel(endpoint) {
+    const info = endpoint.maybeStateOf(BridgedDeviceBasicInformationClient);
+    const direct = info?.nodeLabel || endpoint.maybeStateOf(BasicInformationClient)?.nodeLabel;
     const descriptor = endpoint.maybeStateOf('descriptor');
     const tag = descriptor?.tagList?.find((item) => item.label)?.label;
     if (tag) return direct && direct !== tag ? `${direct} · ${tag}` : tag;
@@ -61,7 +62,63 @@ class KeypadPlatform extends MatterbridgeDynamicPlatform {
     if (descriptor?.deviceTypeList?.some(({ deviceType }) => Number(deviceType) === 0x22)) {
       return (endpoint.owner?.maybeStateOf(BridgedDeviceBasicInformationClient)?.nodeLabel || 'Lecteur') + ' · Haut-parleur';
     }
-    return peer.maybeStateOf(BasicInformationClient)?.nodeLabel || peer.maybeStateOf(BasicInformationClient)?.productName || 'Accessoire Matter';
+    return info?.productName || '';
+  }
+
+  deviceStatus() {
+    const { deviceNames, endpointNames } = this.store.data;
+    const devices = this.controller.peers.commissioned.map((peer) => {
+      const info = peer.maybeStateOf(BasicInformationClient);
+      const originalLabel = info?.nodeLabel || info?.productName || peer.id;
+      const customName = deviceNames[peer.id] ?? '';
+      return { peer, originalLabel, customName, label: customName || originalLabel, serialNumber: info?.serialNumber?.trim() || null };
+    });
+    const counts = new Map();
+    for (const { label } of devices) counts.set(label, (counts.get(label) ?? 0) + 1);
+
+    return devices.map(({ peer, originalLabel, customName, label, serialNumber }) => {
+      const deviceLabel = counts.get(label) > 1 ? `${label} · ${peer.id}` : label;
+      const connected = this.connected.has(peer.id);
+      const endpoints = peer.endpoints.map((endpoint) => {
+        const bridge = bridgedAncestor(endpoint);
+        const info = bridge?.maybeStateOf(BridgedDeviceBasicInformationClient);
+        const nativeLabel = this.accessoryLabel(endpoint) || (bridge ? `Accessoire ${endpoint.number}` : originalLabel);
+        const customName = endpointNames[peer.id]?.[endpointNameKey(endpoint)] ?? '';
+        const name = customName || nativeLabel;
+        return {
+          number: endpoint.number, label: bridge || nativeLabel !== originalLabel ? name : deviceLabel,
+          originalLabel: nativeLabel, customName, bridged: Boolean(bridge),
+          serialNumber: bridge === endpoint ? info?.serialNumber?.trim() || null : null,
+          connected: connected && info?.reachable !== false,
+          on: endpoint.maybeStateOf(OnOffClient)?.onOff ?? null,
+          commands: commandsOf(endpoint, this.catalogs.get(`${peer.id}:${endpoint.number}`)),
+        };
+      }).filter((part) => part.commands.length || part.bridged);
+      return {
+        id: peer.id, label: deviceLabel,
+        originalLabel, customName, serialNumber, connected, endpoints,
+      };
+    });
+  }
+
+  async renamePeer(id, input, number) {
+    const peer = typeof id === 'string' && this.controller.peers.get(id);
+    if (!peer?.lifecycle.isCommissioned) throw new Error('Appareil introuvable.');
+    if (typeof input !== 'string' || input.trim().length > 80 || /[\u0000-\u001f\u007f]/u.test(input)) {
+      throw new Error('Renseigne un nom valide.');
+    }
+    const name = input.trim();
+    if (number === undefined) {
+      await this.store.update((data) => ({ ...data, deviceNames: withName(data.deviceNames, id, name) }));
+      return;
+    }
+    const endpoint = peer.endpoints.find((part) => part.number === number);
+    if (!endpoint || !bridgedAncestor(endpoint)) throw new Error('Accessoire Matter introuvable.');
+    const key = endpointNameKey(endpoint);
+    await this.store.update((data) => {
+      const names = withName(data.endpointNames[id], key, name);
+      return { ...data, endpointNames: withName(data.endpointNames, id, Object.keys(names).length ? names : null) };
+    });
   }
 
   async refresh(force = false) {
@@ -86,14 +143,7 @@ class KeypadPlatform extends MatterbridgeDynamicPlatform {
     return {
       settings, credentials: credentials.map(publicCredential), routes, history, input: this.engine.view(source), usb: this.usb.status,
       controller: { label: 'Matterbridge Keypad', trustIds: this.controller.stateOf('operationalCredentials').fabrics.map(fingerprint) },
-      peers: this.controller.peers.commissioned.map((peer) => ({
-        id: peer.id, label: peer.maybeStateOf(BasicInformationClient)?.nodeLabel || peer.maybeStateOf(BasicInformationClient)?.productName || peer.id,
-        connected: this.connected.has(peer.id),
-        endpoints: peer.endpoints.map((endpoint) => ({ number: endpoint.number, label: this.label(peer, endpoint),
-          on: endpoint.maybeStateOf(OnOffClient)?.onOff ?? null,
-          commands: commandsOf(endpoint, this.catalogs.get(`${peer.id}:${endpoint.number}`)),
-        })).filter((endpoint) => endpoint.commands.length),
-      })),
+      peers: this.deviceStatus(),
     };
   }
 
@@ -118,6 +168,10 @@ class KeypadPlatform extends MatterbridgeDynamicPlatform {
     try {
       if (path === 'status') {
         if (body.refresh === true) await this.refresh(true); else void this.refresh();
+        if (body.scanUsb === true) {
+          const usbDiscovery = await discoverKeypads(this.store.data.settings.devicePath);
+          return { ...this.status(source), usbDiscovery };
+        }
         return this.status(source);
       }
       if (path === 'key' || path === 'clear') {
@@ -137,8 +191,13 @@ class KeypadPlatform extends MatterbridgeDynamicPlatform {
   async configure(path, body) {
     if (path === 'settings') {
       if (!validSettings(body.settings)) throw new Error('Vérifie le périphérique et les délais du clavier.');
+      const settings = { ...body.settings };
+      delete settings.deviceIdentity;
+      if (settings.usbEnabled && numberedDevice(settings.devicePath)) {
+        settings.deviceIdentity = await identifyKeypad(settings.devicePath);
+      }
       this.engine.clearAll();
-      await this.store.update((data) => ({ ...data, settings: { ...body.settings } }));
+      await this.store.update((data) => ({ ...data, settings }));
       await this.usb.start(this.store.data.settings);
       return;
     }
@@ -169,17 +228,18 @@ class KeypadPlatform extends MatterbridgeDynamicPlatform {
         || !(body.credentialIds === null || (Array.isArray(body.credentialIds) && body.credentialIds.length > 0
           && body.credentialIds.every((id) => this.store.data.credentials.some((c) => c.id === id))))) throw new Error('Vérifie le nom, la séquence, les codes et les commandes.');
       if (this.store.data.routes.some((r) => r.id !== body.id && r.prefix === body.prefix)) throw new Error('Cette séquence est déjà utilisée.');
+      const devices = new Map(this.deviceStatus().map((device) => [device.id, device]));
       const operations = body.operations.map((operation) => {
         if (!validOperation(operation)) throw new Error('Commande Matter invalide.');
         const { peer, endpoint, command, value } = operation;
-        const node = this.controller.peers.get(peer), part = node?.endpoints.find((e) => e.number === endpoint);
-        const capability = part && commandsOf(part, this.catalogs.get(`${peer}:${endpoint}`)).find((c) => c.id === command);
+        const part = devices.get(peer)?.endpoints.find((entry) => entry.number === endpoint);
+        const capability = part?.commands.find((c) => c.id === command);
         const old = previous?.operations.find((o) => o.peer === peer && o.endpoint === endpoint && o.command === command && o.value === value);
         if (!capability && !old) throw new Error('Commande indisponible sur cet accessoire.');
         if (capability?.min !== undefined && (value < capability.min || value > capability.max)) throw new Error('Valeur hors limites.');
         const choice = capability?.choices?.find((c) => c.value === value);
         if (command === 'profile' && !choice && !old) throw new Error('Profil audio indisponible ; actualise la liste.');
-        return { peer, endpoint, command, ...(value === undefined ? {} : { value }), label: part ? this.label(node, part) : old?.label || peer,
+        return { peer, endpoint, command, ...(value === undefined ? {} : { value }), label: part?.label || old?.label || peer,
           ...(command === 'profile' ? { valueLabel: choice?.label || old?.valueLabel || 'Profil indisponible' } : {}) };
       });
       const route = { id: previous?.id ?? randomUUID().replaceAll('-', ''), name: body.name.trim(), prefix: body.prefix, enabled: body.enabled, credentialIds: body.credentialIds, operations };
@@ -204,11 +264,17 @@ class KeypadPlatform extends MatterbridgeDynamicPlatform {
       if (await peer.act((agent) => agent.get(NetworkClient).subscriptionActive)) this.connected.add(peer.id);
       await this.refresh(true); return;
     }
+    if (path === 'rename-device') return this.renamePeer(body.peer, body.name, body.endpoint);
     if (path === 'remove-device') {
       const peer = typeof body.peer === 'string' && this.controller.peers.get(body.peer);
       if (!peer) throw new Error('Appareil introuvable.');
       if (this.store.data.routes.some((route) => route.operations.some((o) => o.peer === body.peer))) throw new Error('Retire d’abord les commandes de cet appareil des séquences.');
       await peer.decommission(); this.connected.delete(body.peer);
+      if (Object.hasOwn(this.store.data.deviceNames, body.peer) || Object.hasOwn(this.store.data.endpointNames, body.peer)) {
+        await this.store.update((data) => ({
+          ...data, deviceNames: withName(data.deviceNames, body.peer, null), endpointNames: withName(data.endpointNames, body.peer, null),
+        }));
+      }
     }
   }
 
@@ -217,4 +283,22 @@ class KeypadPlatform extends MatterbridgeDynamicPlatform {
     try { await this.usb?.stop(); await this.engine?.stop(); await this.refreshing; await this.store?.queue; await this.controller?.close(); }
     finally { await super.onShutdown(reason); }
   }
+}
+
+function bridgedAncestor(endpoint) {
+  for (let part = endpoint; part?.number > 0; part = part.owner) {
+    if (part.maybeStateOf(BridgedDeviceBasicInformationClient)) return part;
+  }
+}
+
+function endpointNameKey(endpoint) {
+  const uniqueId = endpoint.maybeStateOf(BridgedDeviceBasicInformationClient)?.uniqueId?.trim();
+  return uniqueId ? `device:${uniqueId}` : `endpoint:${endpoint.number}`;
+}
+
+function withName(names, id, name) {
+  const updated = { ...names };
+  if (name) return { ...updated, [id]: name };
+  delete updated[id];
+  return updated;
 }

@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/macjl/matterbridge-securitysystem-keypad/actions/workflows/ci.yml/badge.svg)](https://github.com/macjl/matterbridge-securitysystem-keypad/actions/workflows/ci.yml)
 
-**Preview 0.2.0-alpha.2 · Apache-2.0 · Matterbridge ≥ 3.11.2 · Node.js 24 recommended**
+**Beta 0.2.0-beta.1 · Apache-2.0 · Matterbridge ≥ 3.11.2 · Node.js 24 recommended**
 
 A web keypad and optional Linux USB keypad that authorize local PINs and send Matter commands directly to paired devices.
 
@@ -10,7 +10,7 @@ A web keypad and optional Linux USB keypad that authorize local PINs and send Ma
 
 ## How it works
 
-1. Share the devices to be controlled with the Keypad controller from their existing Matter controller.
+1. In **Devices**, pair accessories using a Matter sharing code. Bridges list their accessories underneath. Use **Rename** to give a device or bridged accessory a local name that also appears in sequence commands.
 2. Create named PINs with 4 to 12 digits. Leading zeros are allowed.
 3. Create sequences with a unique prefix of 1 to 4 symbols from `+ - * / .`, authorized PINs, and commands in execution order.
 4. Enter **prefix → PIN → Enter**, or select a sequence in the web keypad and then enter the PIN.
@@ -23,10 +23,16 @@ To control [Alarm](https://github.com/macjl/matterbridge-securitysystem-core), s
 
 USB input is optional. On Linux, build the evdev module with `npm run build:usb` using a C compiler and the Node.js and Linux headers. The Docker image builds the module for its architecture.
 
-Pass a dedicated keypad using a mapping such as `--device /dev/input/by-id/DEVICE-event-kbd:/dev/input/alarm-keypad:r`. In **Settings**, enable USB input and choose `/dev/input/alarm-keypad`. Exclusive mode reserves the device for the plugin.
+Pass a dedicated keypad using a mapping such as `--device /dev/input/by-id/DEVICE-event-kbd:/dev/input/alarm-keypad:r`. In **Settings**, enable USB input and select the keypad from the list or enter its path inside the container manually. Use **Refresh keypads** to rescan. Discovery lists readable evdev devices with numeric keys and Enter. Exclusive mode reserves the selected device for the plugin.
+
+Discovery prefers stable Linux aliases under `/dev/input/by-id` or `/dev/input/by-path`. A manually mapped `/dev/input/alarm-keypad` works inside Docker. If you select a numbered `/dev/input/eventN` path, the keypad must be connected when you save it so the plugin can verify its identity on subsequent opens.
 
 The reader supports 32-bit and 64-bit Linux evdev records, ignores held-key repeats, and clears input after disconnect or loss of synchronization. The web keypad remains available when the USB device is absent. Reconnecting USB may require recreating the container so Docker can pass through the new device node. Physical testing with a dedicated USB keypad is still pending.
 
+
+## Install the beta
+
+In the Matterbridge frontend, enter `matterbridge-macjl-securitysystem-keypad` under **Install plugins**, set **Tag or version** to `beta`, then select **Install**. Set a Matterbridge administrator password before configuring the plugins. Keep the administrative interface on a trusted network and serve it over HTTPS when accessed remotely.
 
 ## Local installation
 
@@ -37,13 +43,13 @@ cd matterbridge-securitysystem-keypad
 matterbridge --add "$PWD"
 ```
 
-Sign in to Matterbridge and open `/plugins/matterbridge-securitysystem-keypad/`. The web interface follows the browser’s preferred supported language, with English as the fallback. Matterbridge 3.11.2 or later provides authentication for the plugin API.
+Sign in to Matterbridge and open `/plugins/matterbridge-macjl-securitysystem-keypad/`. The web interface follows the browser’s preferred supported language, with English as the fallback. Matterbridge 3.11.2 or later provides authentication for the plugin API.
 
 
 ## Docker
 
 ```sh
-docker build -t matterbridge-securitysystem-keypad:local .
+docker build -t matterbridge-macjl-securitysystem-keypad:local .
 docker compose up -d --no-build
 ```
 

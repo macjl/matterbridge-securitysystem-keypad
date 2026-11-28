@@ -1,8 +1,14 @@
 # Changelog
 
-## Unreleased
+## 0.2.0-beta.1
+
+- Publish under the new npm package name `matterbridge-macjl-securitysystem-keypad`.
+- Prefer persistent USB paths and verify device identity before reopening a numbered evdev path.
 
 - Offer English and French configuration interfaces based on browser language.
+- Show PINs, sequences, paired devices and recent commands in tables.
+- List bridged accessories with identifiers and let users rename them locally.
+- Detect accessible Linux keypads and keep manual device path entry.
 
 ## 0.2.0-alpha.2
 

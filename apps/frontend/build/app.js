@@ -1,9 +1,13 @@
 const { t, serverText, profileName, language } = window.PluginUI;
 const $ = (id) => document.getElementById(id);
 const credentialForm = $('credential-form'), routeForm = $('route-form'), settingsForm = $('settings-form');
+const renameForm = $('rename-device');
+const usbKeypad = $('usb-keypad'), manualPath = settingsForm.elements.devicePath;
 const bytes = new Uint8Array(16); crypto.getRandomValues(bytes);
 const session = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
 let current, opened = false, pending = 0, chain = Promise.resolve(), credentialId, routeId;
+let tableSnapshot;
+let usbDiscovery = { devices: [], error: null };
 
 async function api(action, fields = {}) {
   const response = await fetch(`./api/${action}`, {
@@ -29,16 +33,138 @@ function enqueue(work) {
 function request(action, fields = {}, after) {
   return enqueue(async () => {
     const data = await api(action, fields); render(data, action === 'settings' || !opened);
-    opened = true; $('message').textContent = ''; after?.(data);
+    opened = true;
+    $('message').textContent = action === 'rename-device' ? t("Name saved.") : '';
+    after?.(data);
   });
 }
 function button(label, callback, disabled = false) {
   const node = document.createElement('button'); node.type = 'button'; node.textContent = label; node.disabled = disabled;
   node.addEventListener('click', callback); return node;
 }
-function row(label, buttons) {
-  const item = document.createElement('li'), text = document.createElement('span'); text.className = 'row-label'; text.textContent = label;
-  item.append(text, ...buttons); return item;
+function tableRow(label, ...values) {
+  const row = document.createElement('tr');
+  const heading = document.createElement('th');
+  heading.scope = 'row';
+  heading.textContent = label;
+  row.append(heading);
+  for (const value of values) row.insertCell().append(value);
+  return row;
+}
+
+function commandCell(name, ...buttons) {
+  const cell = document.createElement('td');
+  const controls = document.createElement('div');
+  controls.className = 'table-commands';
+  for (const control of buttons) control.setAttribute('aria-label', `${control.textContent} ${name}`);
+  controls.append(...buttons);
+  cell.append(controls);
+  return cell;
+}
+
+function renderTable(id, rows, empty) {
+  const body = $(id);
+  body.replaceChildren(...rows);
+  if (rows.length) return;
+  const cell = body.insertRow().insertCell();
+  cell.colSpan = body.closest('table').tHead.rows[0].cells.length;
+  cell.className = 'table-empty';
+  cell.textContent = empty;
+}
+
+function identifiers(serial, id) {
+  const list = document.createElement('dl');
+  for (const [label, value] of [[t("Serial number"), serial || '—'], [t("Matter ID"), id]]) {
+    const term = document.createElement('dt');
+    term.textContent = label;
+    const description = document.createElement('dd');
+    description.textContent = value;
+    list.append(term, description);
+  }
+  return list;
+}
+
+function deviceRow(peer, endpoint) {
+  const device = endpoint ?? peer;
+  const label = endpoint ? (endpoint.customName || endpoint.originalLabel || endpoint.label) : peer.label;
+  const id = endpoint ? `${peer.id}/${endpoint.number}` : peer.id;
+  const count = endpoint ? endpoint.commands.length : peer.endpoints.reduce((sum, part) => sum + part.commands.length, 0);
+  const row = tableRow(label, identifiers(device.serialNumber, id), device.connected ? t("Connected") : t("Offline"), String(count));
+  if (endpoint) row.classList.add('bridged-accessory');
+  if (device.customName && device.originalLabel && device.originalLabel !== device.customName) {
+    const original = document.createElement('small');
+    original.className = 'device-original-name';
+    original.textContent = device.originalLabel;
+    row.firstElementChild.append(original);
+  }
+  const commands = [button(t("Rename"), () => {
+    renameForm.dataset.peer = peer.id;
+    renameForm.dataset.endpoint = endpoint ? String(endpoint.number) : '';
+    renameForm.elements.name.value = device.customName || '';
+    renameForm.elements.name.placeholder = device.originalLabel || label;
+    renameForm.hidden = false;
+    renameForm.elements.name.focus();
+  })];
+  if (!endpoint) commands.push(button(t("Remove"), () => {
+    if (confirm(t("Remove “{0}” from this controller?", peer.label))) request('remove-device', { peer: peer.id }, () => {
+      if (renameForm.dataset.peer === peer.id) renameForm.hidden = true;
+    });
+  }));
+  row.append(commandCell(label, ...commands));
+  return row;
+}
+
+function operationSummary(operation, target) {
+  const capability = target?.commands.find(({ id }) => id === operation.command);
+  const command = capability ? serverText(capability.label) : operation.command;
+  const choice = capability?.choices?.find(({ value }) => value === operation.value);
+  const value = operation.command === 'profile'
+    ? profileName(operation.value, choice?.label ?? operation.valueLabel ?? operation.value)
+    : operation.value;
+  return [target?.label || operation.label || operation.peer, command, value].filter((part) => part !== undefined).join(' · ');
+}
+
+function renderLists({ credentials, routes, peers }) {
+  const snapshot = JSON.stringify([credentials, routes, peers]);
+  if (snapshot === tableSnapshot) return;
+  tableSnapshot = snapshot;
+  renderTable('credentials', credentials.map((credential) => {
+    const row = tableRow(credential.name, credential.enabled ? t("enabled") : t("disabled"));
+    row.append(commandCell(credential.name, button(t("Edit"), () => editCredential(credential)), button(t("Delete"), () => {
+      if (confirm(t("Delete PIN “{0}”?", credential.name))) request('remove-credential', { id: credential.id }, () => {
+        if (credentialId === credential.id) editCredential();
+        renderCodeChoices();
+      });
+    })));
+    return row;
+  }), t("No authorized PINs. Create a PIN before using a sequence."));
+
+  const targets = new Map(endpoints().map((part) => [`${part.peer}:${part.number}`, part]));
+  const pins = new Map(credentials.map(({ id, name }) => [id, name]));
+  renderTable('routes', routes.map((route) => {
+    const authorized = route.credentialIds === null ? t("All enabled PINs") : (route.credentialIds ?? []).map((id) => pins.get(id)).filter(Boolean).join(', ') || '—';
+    const commands = document.createElement('ol');
+    for (const operation of route.operations) {
+      const entry = document.createElement('li');
+      entry.textContent = operationSummary(operation, targets.get(`${operation.peer}:${operation.endpoint}`));
+      commands.append(entry);
+    }
+    const row = tableRow(route.name, route.prefix, authorized, commands, route.enabled ? t("enabled") : t("disabled"));
+    row.append(commandCell(route.name, button(t("Edit"), () => editRoute(route)), button(t("Delete"), () => {
+      if (confirm(t("Delete sequence “{0}”?", route.name))) request('remove-route', { id: route.id }, () => {
+        if (routeId === route.id) editRoute();
+      });
+    })));
+    return row;
+  }), t("No sequences yet. Link a prefix to Matter commands."));
+
+  renderTable('peers', peers.flatMap((peer) => [
+    deviceRow(peer), ...peer.endpoints.filter((endpoint) => endpoint.bridged).map((endpoint) => deviceRow(peer, endpoint)),
+  ]), t("No devices paired with this keypad."));
+  for (const option of document.querySelectorAll('.operation-target option')) {
+    const title = targets.get(option.value)?.title;
+    if (title && option.text !== title) option.text = title;
+  }
 }
 function render(data, configuration = false) {
   current = data; $('controls').hidden = false; $('connection').textContent = t("Connected");
@@ -54,23 +180,9 @@ function render(data, configuration = false) {
   for (const key of document.querySelectorAll('[data-key]')) key.disabled = !!lock || data.input.busy;
   $('usb-state').textContent = !data.usb.enabled ? t("USB keypad disabled.") : data.usb.connected ? t("USB connected · {0}", data.usb.name) : t("Waiting for USB · {0}", serverText(data.usb.error) || t("looking for the device"));
   $('controller-state').textContent = t("Connected Matter devices: {0}. Controller: {1}.", data.peers.filter((p) => p.connected).length, data.controller.label);
-  $('history').replaceChildren(...data.history.map((event) => {
-    const item = document.createElement('li'); item.textContent = `${new Date(event.at).toLocaleString(language)} · ${serverText(event.source)} · ${serverText(event.message)}`; return item;
-  }));
-  $('credentials').replaceChildren(...data.credentials.map((c) => row(`${c.name} · ${c.enabled ? t("enabled") : t("disabled")}`, [
-    button(t("Edit"), () => editCredential(c)), button(t("Delete"), () => {
-      if (confirm(t("Delete PIN “{0}”?", c.name))) request('remove-credential', { id: c.id }, () => { if (credentialId === c.id) editCredential(); renderCodeChoices(); });
-    }),
-  ])));
-  $('routes').replaceChildren(...data.routes.map((r) => row(t("{0} · {1} · {2} · Commands: {3}", r.prefix, r.name, r.enabled ? t("enabled") : t("disabled"), r.operations.length), [
-    button(t("Edit"), () => editRoute(r)), button(t("Delete"), () => {
-      if (confirm(t("Delete sequence “{0}”?", r.name))) request('remove-route', { id: r.id }, () => { if (routeId === r.id) editRoute(); });
-    }),
-  ])));
-  $('peers').replaceChildren(...data.peers.map((p) => row(t("{0} · {1} · Available commands: {2}", p.label, p.connected ? t("connected") : t("offline"), p.endpoints.length), [
-    button(t("Remove"), () => { if (confirm(t("Remove “{0}” from this controller?", p.label))) request('remove-device', { peer: p.id }); }),
-  ])));
-  for (const [id, text] of [['credentials', t("No authorized PINs. Create a PIN before using a sequence.")], ['routes', t("No sequences yet. Link a prefix to Matter commands.")], ['peers', t("No devices paired with this keypad.")], ['history', t("No commands recorded.")]]) window.PluginUI?.empty(id, text);
+  renderTable('history', data.history.map((event) =>
+    tableRow(new Date(event.at).toLocaleString(language), serverText(event.source), serverText(event.message))), t("No commands recorded."));
+  renderLists(data);
   if (configuration) {
     for (const [name, value] of Object.entries(data.settings)) {
       const field = settingsForm.elements.namedItem(name); if (!field) continue;
@@ -78,6 +190,24 @@ function render(data, configuration = false) {
     }
     renderCodeChoices();
   }
+  if (data.usbDiscovery) usbDiscovery = data.usbDiscovery;
+  if (configuration || data.usbDiscovery) renderUsbKeypads(configuration ? data.settings.devicePath : usbKeypad.value);
+}
+
+function updateManualPath() {
+  const manual = usbKeypad.value === '';
+  $('manual-device-path').hidden = !manual;
+  manualPath.disabled = !manual;
+}
+
+function renderUsbKeypads(preferredPath) {
+  const { devices, error } = usbDiscovery;
+  usbKeypad.replaceChildren(...devices.map(({ path, name }) => new Option(`${name} · ${path}`, path)),
+    new Option(t("Enter a path manually"), ''));
+  usbKeypad.value = devices.some(({ path }) => path === preferredPath) ? preferredPath : '';
+  if (preferredPath && !usbKeypad.value) manualPath.value = preferredPath;
+  $('usb-discovery').textContent = serverText(error) || (devices.length ? '' : t("No keypad detected in the container."));
+  updateManualPath();
 }
 function editCredential(credential) {
   if (credential) credentialForm.closest('details').open = true;
@@ -97,14 +227,18 @@ function renderCodeChoices(selected) {
   $('route-codes').hidden = $('all-codes').checked;
 }
 function endpoints() {
-  return (current?.peers ?? []).flatMap((p) => p.endpoints.map((e) => ({ ...e, peer: p.id, title: `${e.label} · ${p.label} · #${e.number}` })));
+  return (current?.peers ?? []).flatMap((peer) => peer.endpoints.map((part) => {
+    const label = part.label === peer.label ? part.label : `${part.label} · ${peer.label}`;
+    return { ...part, label, peer: peer.id, title: `${label} · #${part.number}` };
+  }));
 }
 function operationRow(saved) {
   const item = document.createElement('div'); item.className = 'operation';
   const target = document.createElement('select'); target.setAttribute('aria-label', t("Accessory"));
+  target.className = 'operation-target';
   const command = document.createElement('select'); command.setAttribute('aria-label', t("Command"));
   let value = document.createElement('input');
-  const targets = endpoints();
+  const targets = endpoints().filter((part) => part.commands.length);
   target.append(new Option(t("Select an accessory"), ''));
   for (const part of targets) target.append(new Option(part.title, `${part.peer}:${part.number}`));
   let fallback;
@@ -164,10 +298,12 @@ function editRoute(route) {
   renderCodeChoices(route?.credentialIds ?? []);
   $('operations').replaceChildren(...(route?.operations ?? [undefined]).map(operationRow));
 }
-function load() { return request('status', { refresh: true }, () => { if (!$('operations').children.length) editRoute(); }); }
+function load() { return request('status', { refresh: true, scanUsb: true }, () => { if (!$('operations').children.length) editRoute(); }); }
 $('reload').addEventListener('click', load);
 for (const key of document.querySelectorAll('[data-key]')) key.addEventListener('click', () => request('key', { symbol: key.dataset.key }));
 $('refresh').addEventListener('click', () => request('status', { refresh: true }));
+$('scan-keypads').addEventListener('click', () => request('status', { scanUsb: true }));
+usbKeypad.addEventListener('change', updateManualPath);
 $('all-codes').addEventListener('change', () => { $('route-codes').hidden = $('all-codes').checked; });
 $('add-operation').addEventListener('click', () => $('operations').append(operationRow()));
 $('cancel-route').addEventListener('click', () => editRoute()); $('cancel-credential').addEventListener('click', () => editCredential());
@@ -187,13 +323,20 @@ routeForm.addEventListener('submit', (event) => {
 });
 settingsForm.addEventListener('submit', (event) => {
   event.preventDefault(); const f = settingsForm.elements;
-  request('settings', { settings: { usbEnabled: f.usbEnabled.checked, devicePath: f.devicePath.value.trim(), exclusive: f.exclusive.checked,
+  request('settings', { settings: { usbEnabled: f.usbEnabled.checked, devicePath: usbKeypad.value || manualPath.value.trim(), exclusive: f.exclusive.checked,
     inputSeconds: Number(f.inputSeconds.value), maxAttempts: Number(f.maxAttempts.value), lockSeconds: Number(f.lockSeconds.value) } });
 });
 $('pair-form').addEventListener('submit', (event) => {
   event.preventDefault(); const field = event.target.elements.code;
   request('pair-device', { code: field.value }); field.value = '';
 });
+renameForm.addEventListener('submit', (event) => {
+  event.preventDefault();
+  const { peer, endpoint } = renameForm.dataset;
+  request('rename-device', { peer, ...(endpoint ? { endpoint: Number(endpoint) } : {}), name: renameForm.elements.name.value },
+    () => { renameForm.hidden = true; });
+});
+$('cancel-rename').addEventListener('click', () => { renameForm.hidden = true; });
 document.addEventListener('keydown', (event) => {
   if (!opened || event.repeat || event.ctrlKey || event.altKey || event.metaKey || event.target.closest?.('input,select,textarea,form,button,a,summary') || $('panel-overview').hidden) return;
   if (/^(?:[0-9+*/.\-]|Enter|Backspace|Escape)$/.test(event.key)) { event.preventDefault(); request('key', { symbol: event.key }); }

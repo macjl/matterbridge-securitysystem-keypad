@@ -9,7 +9,7 @@ import { createRequire } from 'node:module';
 
 const nodes = [];
 const base = 'http://127.0.0.1:46104/plugins/';
-const plugins = { keypad: 'matterbridge-securitysystem-keypad', alarm: 'matterbridge-securitysystem-core' };
+const plugins = { keypad: 'matterbridge-macjl-securitysystem-keypad', alarm: 'matterbridge-macjl-securitysystem-core' };
 const session = 'keypad-integration-session';
 Logger.level = LogLevel.ERROR;
 async function api(plugin, action = 'status', fields = {}) {
@@ -33,15 +33,18 @@ async function type(value, source = session) {
   return ok('keypad', 'key', { symbol: 'Enter', session: source });
 }
 try {
-  for (const plugin of ['matterbridge-securitysystem-core', 'matterbridge-securitysystem-audio', 'matterbridge-securitysystem-keypad']) {
+  for (const plugin of ['matterbridge-macjl-securitysystem-core', 'matterbridge-macjl-securitysystem-audio', 'matterbridge-macjl-securitysystem-keypad']) {
     await until(async () => (await fetch(base + plugin + '/api/status', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })).status === 401, 'anonymous API blocked');
   }
   console.log('Les trois API refusent les requêtes anonymes avant la connexion Matterbridge.');
   await until(async () => (await api('keypad')).settings && (await api('alarm')).alarm, 'startup');
 
   assert.equal((await ok('keypad')).credentials.length, 0);
-  const native = createRequire(import.meta.url)('/usr/local/lib/node_modules/matterbridge-securitysystem-keypad/native/evdev.node');
+  const native = createRequire(import.meta.url)('/usr/local/lib/node_modules/matterbridge-macjl-securitysystem-keypad/native/evdev.node');
   assert.throws(() => native.name(-1)); assert.throws(() => native.grab(-1, true));
+  assert.equal(native.isKeypad(-1), false);
+  assert.deepEqual((await ok('keypad', 'status', { scanUsb: true })).usbDiscovery, { devices: [], error: null });
+  assert.equal(Object.hasOwn(await ok('keypad'), 'usbDiscovery'), false);
   Environment.default.vars.set('path.root', mkdtempSync('/tmp/keypad-home-'));
   const home = await ServerNode.create(ServerNode.RootEndpointWithoutGroupcast.with(ControllerBehavior), {
     id: 'keypad-test-home', commissioning: { enabled: false }, network: { port: 0 }, controller: { adminFabricLabel: 'Maison test' },
@@ -88,6 +91,18 @@ try {
   await route('Lampe éteinte', '/', controlled.id, 1, 'off');
   const publicStatus = await ok('keypad');
   assert.ok(!JSON.stringify(publicStatus).includes('004281')); assert.ok(!JSON.stringify(publicStatus).includes('scrypt-v1'));
+  const renamedPeer = (status) => status.peers.find(({ id }) => id === self.id);
+  const renamedMode = (status) => renamedPeer(status).endpoints.find(({ number }) => number === modeEndpoint);
+  const disarmAccessory = renamedPeer(publicStatus).endpoints.find(({ number }) => number === disarmEndpoint);
+  assert.ok(disarmAccessory.bridged && disarmAccessory.serialNumber);
+  assert.equal(renamedMode(publicStatus).bridged, true);
+  await ok('keypad', 'rename-device', { peer: self.id, name: 'Pont de test' });
+  const named = await ok('keypad', 'rename-device', { peer: self.id, endpoint: modeEndpoint, name: 'Mode extérieur' });
+  assert.equal(renamedPeer(named).customName, 'Pont de test');
+  assert.equal(renamedMode(named).customName, 'Mode extérieur');
+  assert.equal(renamedMode(named).label, 'Mode extérieur');
+  assert.deepEqual(named.routes, publicStatus.routes);
+  assert.match((await api('keypad', 'rename-device', { peer: self.id, endpoint: 65534, name: 'Inconnu' })).error, /introuvable/);
   assert.equal((await type('+111111')).result.outcome, 'denied'); assert.equal((await ok('alarm')).alarm.state.phase, 'disarmed');
   for (const symbol of '+004281') await ok('keypad', 'key', { symbol });
   assert.equal((await ok('keypad', 'key', { symbol: 'Enter', session: 'another-isolated-session' })).result.outcome, 'invalid');
@@ -108,8 +123,11 @@ try {
   assert.equal((await type('-004281')).result.outcome, 'success');
   assert.equal((await ok('alarm')).alarm.state.phase, 'disarmed');
   console.log('PIN → Matter → armement/désarmement validés ; Maison reste interdite et le code invité ne désarme pas.');
-  assert.equal((await type('*778899')).result.outcome, 'success'); assert.equal(lamp.endpoints.find((e) => e.number === 1).stateOf(OnOffClient).onOff, true);
-  assert.equal((await type('/004281')).result.outcome, 'success'); assert.equal(lamp.endpoints.find((e) => e.number === 1).stateOf(OnOffClient).onOff, false);
+  const lampIsOn = () => lamp.endpoints.find((e) => e.number === 1).stateOf(OnOffClient).onOff;
+  assert.equal((await type('*778899')).result.outcome, 'success');
+  await until(() => lampIsOn() === true, 'lamp on reported to observer');
+  assert.equal((await type('/004281')).result.outcome, 'success');
+  await until(() => lampIsOn() === false, 'lamp off reported to observer');
   if (usesScenarios) {
     const action = (await ok('alarm', 'action', {
       name: 'Éteindre la lampe', operations: [{ peer: sensor.id, endpoint: 1, command: 'off' }],
@@ -126,7 +144,7 @@ try {
     }, 'scenario executed');
     assert.deepEqual(alert.state.zoneIds, [zone.id]);
     assert.match(alert.state.cause, /RDC · Lumière détectée/);
-    assert.equal(lamp.endpoints.find((e) => e.number === 1).stateOf(OnOffClient).onOff, false);
+    await until(() => lampIsOn() === false, 'scenario result reported to observer');
     assert.equal((await type('-004281')).result.outcome, 'success');
     console.log('Déclencheur Matter → zone → scénario du mode → commande Matter validés.');
   }
@@ -147,6 +165,11 @@ try {
   }, 'restored subscriptions', 40000);
   assert.deepEqual(after.routes, before.routes); assert.deepEqual(after.credentials, before.credentials);
   assert.deepEqual(after.controller.trustIds, before.controller.trustIds);
+  assert.equal(renamedPeer(after).customName, 'Pont de test');
+  assert.equal(renamedMode(after).customName, 'Mode extérieur');
+  const restored = await ok('keypad', 'rename-device', { peer: self.id, endpoint: modeEndpoint, name: '' });
+  assert.equal(renamedMode(restored).customName, '');
+  assert.equal(renamedMode(restored).label, 'Away');
   assert.equal(after.input.entered, 0); assert.equal(after.history.length, before.history.length);
   assert.equal((await type('+004281')).result.outcome, 'success');
   assert.equal((await type('-004281')).result.outcome, 'success');

@@ -27,16 +27,16 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
         with:
-          path: matterbridge-securitysystem-keypad
+          path: matterbridge-macjl-securitysystem-keypad
       - uses: actions/checkout@v7.0.1
         with:
-          repository: macjl/matterbridge-securitysystem-core
-          path: matterbridge-securitysystem-core
+          repository: macjl/matterbridge-macjl-securitysystem-core
+          path: matterbridge-macjl-securitysystem-core
       - uses: actions/checkout@v7.0.1
         with:
-          repository: macjl/matterbridge-securitysystem-audio
-          path: matterbridge-securitysystem-audio
-      - run: bash matterbridge-securitysystem-core/scripts/build-stack.sh
-      - run: bash matterbridge-securitysystem-keypad/test/run-integration.sh
-      - run: bash matterbridge-securitysystem-keypad/test/run-auth.sh
-      - run: AUDIO_TEST_IMAGE=matterbridge-securitysystem-stack:local bash matterbridge-securitysystem-audio/test/run-profiles.sh
+          repository: macjl/matterbridge-macjl-securitysystem-audio
+          path: matterbridge-macjl-securitysystem-audio
+      - run: bash matterbridge-macjl-securitysystem-core/scripts/build-stack.sh
+      - run: bash matterbridge-macjl-securitysystem-keypad/test/run-integration.sh
+      - run: bash matterbridge-macjl-securitysystem-keypad/test/run-auth.sh
+      - run: AUDIO_TEST_IMAGE=matterbridge-securitysystem-stack:local bash matterbridge-macjl-securitysystem-audio/test/run-profiles.sh

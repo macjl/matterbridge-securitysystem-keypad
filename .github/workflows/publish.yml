@@ -1,0 +1,67 @@
+name: Publish to npm
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version in package.json
+        required: true
+        type: string
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: npm-publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.ref_type == 'tag' || github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: '24'
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+
+      - name: Verify release version
+        id: release
+        env:
+          REQUESTED_VERSION: ${{ inputs.version || github.ref_name }}
+        run: |
+          node --input-type=module <<'JS'
+          import { appendFileSync, readFileSync } from 'node:fs';
+          const { name, version } = JSON.parse(readFileSync('package.json', 'utf8'));
+          const match = /^\d+\.\d+\.\d+(?:-(alpha|beta|rc)\.\d+)?$/.exec(version);
+          if (!match || version !== process.env.REQUESTED_VERSION.replace(/^v/, '')) {
+            throw new Error(`Requested version does not match a supported package version (${version}).`);
+          }
+          appendFileSync(process.env.GITHUB_OUTPUT, `package=${name}@${version}\ntag=${match[1] ?? 'latest'}\n`);
+          JS
+
+      - run: npm ci
+      - run: npm run check
+      - run: npm test
+      - run: npm pack --dry-run
+
+      - name: Publish with npm Trusted Publishing
+        env:
+          PACKAGE: ${{ steps.release.outputs.package }}
+          DIST_TAG: ${{ steps.release.outputs.tag }}
+        run: |
+          if npm view "$PACKAGE" version >/dev/null 2>&1; then
+            echo "$PACKAGE is already published"
+          else
+            npm publish --access public --tag "$DIST_TAG" --provenance
+          fi

@@ -4,9 +4,13 @@ export const defaultSettings = {
   usbEnabled: false, devicePath: '/dev/input/alarm-keypad', exclusive: true,
   inputSeconds: 15, maxAttempts: 5, lockSeconds: 30,
 };
+export function validDevicePath(path) {
+  return typeof path === 'string' && /^\/dev\/input\/(?:by-id\/|by-path\/)?[a-zA-Z0-9_.:+-]{1,160}$/.test(path);
+}
 export function validSettings(settings) {
   return settings && typeof settings.usbEnabled === 'boolean' && typeof settings.exclusive === 'boolean'
-    && typeof settings.devicePath === 'string' && /^\/dev\/input\/(?:by-id\/|by-path\/)?[a-zA-Z0-9_.:+-]{1,160}$/.test(settings.devicePath)
+    && validDevicePath(settings.devicePath)
+    && (settings.deviceIdentity === undefined || typeof settings.deviceIdentity === 'string' && /^[0-9a-f]{64}$/.test(settings.deviceIdentity))
     && [[settings.inputSeconds, 5, 120], [settings.maxAttempts, 1, 20], [settings.lockSeconds, 5, 3600]]
       .every(([value, min, max]) => Number.isInteger(value) && value >= min && value <= max);
 }
@@ -14,7 +18,8 @@ export class Store {
   queue = Promise.resolve();
   constructor(path) { this.path = path; }
   async start() {
-    this.data = { version: 1, settings: { ...defaultSettings }, credentials: [], routes: [], security: { failures: 0, until: 0 }, history: [] };
+    this.data = { version: 1, settings: { ...defaultSettings }, credentials: [], routes: [], deviceNames: {}, endpointNames: {},
+      security: { failures: 0, until: 0 }, history: [] };
     try {
       const saved = JSON.parse(await readFile(this.path, 'utf8'));
       if (saved.version !== 1 || !validSettings(saved.settings) || !Array.isArray(saved.credentials) || !Array.isArray(saved.routes)
@@ -29,7 +34,7 @@ export class Store {
           && r.operations.every((o) => typeof o.peer === 'string' && Number.isInteger(o.endpoint) && typeof o.command === 'string'))
         || new Set(saved.credentials.map((c) => c.id)).size !== saved.credentials.length
         || new Set(saved.routes.map((r) => r.prefix)).size !== saved.routes.length) throw new Error('Configuration du clavier invalide.');
-      this.data = saved;
+      this.data = { ...this.data, ...saved };
     } catch (error) { if (error.code !== 'ENOENT') throw error; }
   }
   update(change) {

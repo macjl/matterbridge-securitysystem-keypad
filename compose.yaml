@@ -1,6 +1,6 @@
 services:
   matterbridge:
-    image: matterbridge-securitysystem-keypad:local
+    image: matterbridge-macjl-securitysystem-keypad:local
     build: .
     network_mode: host
     restart: unless-stopped
