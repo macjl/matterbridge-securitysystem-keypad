@@ -6,8 +6,9 @@ const root = join(__dirname, '../apps/frontend/build');
 const dom = new JSDOM(readFileSync(join(root, 'index.html'), 'utf8'), { runScripts: 'outside-only', url: 'http://localhost/plugins/matterbridge-macjl-securitysystem-keypad/' });
 const w = dom.window, d = w.document, requests = [], errors = [];
 let fields = { prefix: '', entered: 0, busy: false, lockedUntil: 0, failures: 0, lastResult: null };
-const state = { settings: { usbEnabled: false, devicePath: '/dev/input/alarm-keypad', exclusive: true, inputSeconds: 15, maxAttempts: 5, lockSeconds: 30 },
+const state = { settings: { usbEnabled: false, beepEnabled: false, devicePath: '/dev/input/alarm-keypad', exclusive: true, inputSeconds: 15, maxAttempts: 5, lockSeconds: 30 },
   credentials: [], routes: [], history: [], input: fields, usb: { enabled: false, connected: false }, controller: { label: 'Matterbridge Keypad' },
+  keyBeep: { supported: false, error: null },
   peers: [{ id: 'bridge', label: 'Pont', originalLabel: 'Pont', serialNumber: 'BRIDGE-1', connected: true, endpoints: [
     { number: 21, label: 'Away', originalLabel: 'Away', bridged: true, connected: true,
       commands: [{ id: 'on', label: 'Allumer' }, { id: 'brightness', label: 'Luminosité', min: 0, max: 100 }] },
@@ -122,6 +123,13 @@ module.exports = (async () => {
   const physical = d.getElementById('usb-keypad');
   const manual = d.getElementById('manual-device-path');
   const settings = d.getElementById('settings-form');
+  assert.equal(settings.elements.beepEnabled.disabled, true);
+  assert.match(d.getElementById('key-beep-status').textContent, /ALSA/);
+  state.keyBeep.supported = true;
+  await w.poll();
+  assert.equal(settings.elements.beepEnabled.disabled, false);
+  assert.equal(settings.elements.beepEnabled.checked, false);
+  settings.elements.beepEnabled.checked = true;
   assert.equal(requests[0].body.scanUsb, true);
   assert.equal(manual.hidden, false);
   assert.equal(settings.elements.devicePath.value, '/dev/input/alarm-keypad');
@@ -132,6 +140,7 @@ module.exports = (async () => {
   assert.equal(settings.elements.devicePath.disabled, true);
   settings.requestSubmit(); await tick();
   assert.equal(requests.at(-1).body.settings.devicePath, detectedPath);
+  assert.equal(requests.at(-1).body.settings.beepEnabled, true);
   detectedKeypads = [];
   d.getElementById('scan-keypads').click(); await tick();
   assert.equal(requests.at(-1).body.scanUsb, true);

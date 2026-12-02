@@ -183,6 +183,12 @@ function render(data, configuration = false) {
   renderTable('history', data.history.map((event) =>
     tableRow(new Date(event.at).toLocaleString(language), serverText(event.source), serverText(event.message))), t("No commands recorded."));
   renderLists(data);
+  const beep = data.keyBeep;
+  settingsForm.elements.beepEnabled.disabled = !beep?.supported;
+  const beepStatus = beep?.supported
+    ? beep.error ? t("Key press audio unavailable: {0}", beep.error) : ''
+    : t("Key press audio requires the bundled Linux ALSA output.");
+  if ($('key-beep-status').textContent !== beepStatus) $('key-beep-status').textContent = beepStatus;
   if (configuration) {
     for (const [name, value] of Object.entries(data.settings)) {
       const field = settingsForm.elements.namedItem(name); if (!field) continue;
@@ -324,6 +330,7 @@ routeForm.addEventListener('submit', (event) => {
 settingsForm.addEventListener('submit', (event) => {
   event.preventDefault(); const f = settingsForm.elements;
   request('settings', { settings: { usbEnabled: f.usbEnabled.checked, devicePath: usbKeypad.value || manualPath.value.trim(), exclusive: f.exclusive.checked,
+    ...(!f.beepEnabled.disabled ? { beepEnabled: f.beepEnabled.checked } : {}),
     inputSeconds: Number(f.inputSeconds.value), maxAttempts: Number(f.maxAttempts.value), lockSeconds: Number(f.lockSeconds.value) } });
 });
 $('pair-form').addEventListener('submit', (event) => {

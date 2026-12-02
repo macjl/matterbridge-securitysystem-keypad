@@ -1,7 +1,7 @@
 import { readFile, writeFile, rename } from 'node:fs/promises';
 
 export const defaultSettings = {
-  usbEnabled: false, devicePath: '/dev/input/alarm-keypad', exclusive: true,
+  usbEnabled: false, beepEnabled: false, devicePath: '/dev/input/alarm-keypad', exclusive: true,
   inputSeconds: 15, maxAttempts: 5, lockSeconds: 30,
 };
 export function validDevicePath(path) {
@@ -9,6 +9,7 @@ export function validDevicePath(path) {
 }
 export function validSettings(settings) {
   return settings && typeof settings.usbEnabled === 'boolean' && typeof settings.exclusive === 'boolean'
+    && (settings.beepEnabled === undefined || typeof settings.beepEnabled === 'boolean')
     && validDevicePath(settings.devicePath)
     && (settings.deviceIdentity === undefined || typeof settings.deviceIdentity === 'string' && /^[0-9a-f]{64}$/.test(settings.deviceIdentity))
     && [[settings.inputSeconds, 5, 120], [settings.maxAttempts, 1, 20], [settings.lockSeconds, 5, 3600]]
@@ -34,7 +35,7 @@ export class Store {
           && r.operations.every((o) => typeof o.peer === 'string' && Number.isInteger(o.endpoint) && typeof o.command === 'string'))
         || new Set(saved.credentials.map((c) => c.id)).size !== saved.credentials.length
         || new Set(saved.routes.map((r) => r.prefix)).size !== saved.routes.length) throw new Error('Configuration du clavier invalide.');
-      this.data = { ...this.data, ...saved };
+      this.data = { ...this.data, ...saved, settings: { ...defaultSettings, ...saved.settings } };
     } catch (error) { if (error.code !== 'ENOENT') throw error; }
   }
   update(change) {

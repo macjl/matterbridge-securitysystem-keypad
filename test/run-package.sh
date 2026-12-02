@@ -17,10 +17,24 @@ for platform do
     -v "$PACKAGE_ARCHIVE:/tmp/plugin.tgz:ro" luligu/matterbridge:3.11.5 -ec '
       npm install --global --offline --ignore-scripts --no-audit --no-fund /tmp/plugin.tgz
       cd /usr/local/lib/node_modules/matterbridge-macjl-securitysystem-keypad
-      node --input-type=module -e "
+      echo "pcm.!default { type null }" > /tmp/keypad-alsa.conf
+      ALSA_CONFIG_PATH=/tmp/keypad-alsa.conf node --input-type=module -e "
         import assert from \"node:assert/strict\";
         import { discoverKeypads } from \"./input.js\";
+        import { on } from \"node:events\";
+        import { KeyBeep } from \"./beep.js\";
         assert.deepEqual(await discoverKeypads(), { devices: [], error: null });
+        const beep = new KeyBeep(() => {});
+        assert.equal(beep.supported, true);
+        beep.configure(false);
+        assert.equal(beep.child, undefined);
+        beep.configure(true);
+        const messages = on(beep.child, \"message\", { signal: AbortSignal.timeout(3000) });
+        try {
+          assert.deepEqual((await messages.next()).value[0], { ready: true });
+          beep.play();
+          assert.deepEqual((await messages.next()).value[0], { played: true });
+        } finally { beep.stop(); }
       "
     '
 done

@@ -5,6 +5,7 @@
 !native/
 !scripts/
 !scripts/build-native.mjs
+!scripts/bundle-alsa.sh
 !native/evdev.c
 !apps/
 !apps/frontend/

@@ -50,6 +50,8 @@
 </div>
 <label id="manual-device-path">Device path in the container<input name="devicePath" required value="/dev/input/alarm-keypad"></label>
 <p id="usb-discovery" class="feedback" role="status"></p>
+<label class="check"><input name="beepEnabled" type="checkbox" aria-describedby="key-beep-status">Beep on each USB key press</label>
+<p id="key-beep-status" class="hint" role="status"></p>
 <label class="check"><input name="exclusive" type="checkbox" checked>Give this plugin exclusive access to the device</label><p class="hint">Use a dedicated keypad. Pass the device through to the container if you enable USB input.</p><div class="fields"><label>Entry timeout (seconds)<input name="inputSeconds" type="number" min="5" max="120" required value="15"></label><label>Failed attempts before lockout<input name="maxAttempts" type="number" min="1" max="20" required value="5"></label><label>Lockout duration (seconds)<input name="lockSeconds" type="number" min="5" max="3600" required value="30"></label></div><button>Save settings</button></form></section></div></div>
 <footer>Configuration stored locally · <a href="https://github.com/macjl/matterbridge-securitysystem-keypad" target="_blank" rel="noopener noreferrer">Documentation and support</a></footer>
 </main></body></html>

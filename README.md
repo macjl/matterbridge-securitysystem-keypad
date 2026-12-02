@@ -30,6 +30,8 @@ Discovery prefers stable Linux aliases under `/dev/input/by-id` or `/dev/input/b
 The reader supports 32-bit and 64-bit Linux evdev records, ignores held-key repeats, and clears input after disconnect or loss of synchronization. The web keypad remains available when the USB device is absent. Reconnecting USB may require recreating the container so Docker can pass through the new device node. Physical testing with a dedicated USB keypad is still pending.
 
 
+In **Settings**, enable **Beep on each USB key press** for immediate local feedback. It is off by default. On Linux amd64 and arm64 the packaged keypad plays a short tone through the default ALSA output using its bundled backend. In Docker, pass through the sound device (for example `--device /dev/snd`). The beep is independent of Matter, the Audio plugin, and PIN validation. If the output is unavailable or busy, keypad entry still works. The web keypad works on systems without ALSA.
+
 ## Install the beta
 
 In the Matterbridge frontend, enter `matterbridge-macjl-securitysystem-keypad` under **Install plugins**, set **Tag or version** to `beta`, then select **Install**. Set a Matterbridge administrator password before configuring the plugins. Keep the administrative interface on a trusted network and serve it over HTTPS when accessed remotely.

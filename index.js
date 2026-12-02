@@ -10,6 +10,7 @@ import { makeCredential, matches } from './credentials.js';
 import { KeypadEngine, selectorPattern } from './engine.js';
 import { UsbInput, discoverKeypads, identifyKeypad, numberedDevice } from './input.js';
 import { commandsOf, executeOperation, validOperation } from './actions.js';
+import { KeyBeep } from './beep.js';
 import { hasAudioProfiles, readAudioProfiles } from './content.js';
 
 const methods = new Set(['status', 'key', 'clear', 'settings', 'credential', 'remove-credential', 'route', 'remove-route', 'pair-device', 'rename-device', 'remove-device']);
@@ -31,8 +32,11 @@ class KeypadPlatform extends MatterbridgeDynamicPlatform {
     this.store = new Store(join(this.matterbridge.matterbridgeDirectory, `${this.name}.json`));
     await this.store.start();
     this.engine = new KeypadEngine(this.store, (operation) => this.execute(operation));
+    this.keyBeep = new KeyBeep((error) => this.log.warn(`USB key press audio: ${error}`));
     this.usb = new UsbInput((key) => {
-      if (!this.configuring) void this.engine.key(`usb:${this.store.data.settings.devicePath}`, key).catch((error) => this.log.error(`Clavier USB : ${error.message}`));
+      if (this.configuring || this.closing) return;
+      this.keyBeep.play();
+      void this.engine.key(`usb:${this.store.data.settings.devicePath}`, key).catch((error) => this.log.error(`Clavier USB : ${error.message}`));
     }, () => this.engine.clear(`usb:${this.store.data.settings.devicePath}`));
     this.controller = await ServerNode.create(ServerNode.RootEndpointWithoutGroupcast.with(ControllerBehavior), {
       id: 'keypad-controller', commissioning: { enabled: false }, network: { port: 0 },
@@ -40,8 +44,14 @@ class KeypadPlatform extends MatterbridgeDynamicPlatform {
     });
     for (const peer of this.controller.peers.commissioned) this.observe(peer);
     await this.controller.start();
+    this.startKeyBeep();
     await this.usb.start(this.store.data.settings);
     this.log.info('Clavier prêt · pavé web, entrée USB optionnelle et commandes Matter.');
+  }
+
+  startKeyBeep() {
+    const { usbEnabled, beepEnabled } = this.store.data.settings;
+    this.keyBeep.configure(usbEnabled && beepEnabled);
   }
 
   observe(peer) {
@@ -142,6 +152,7 @@ class KeypadPlatform extends MatterbridgeDynamicPlatform {
     const { settings, credentials, routes, history } = this.store.data;
     return {
       settings, credentials: credentials.map(publicCredential), routes, history, input: this.engine.view(source), usb: this.usb.status,
+      keyBeep: { supported: this.keyBeep.supported, error: this.keyBeep.error },
       controller: { label: 'Matterbridge Keypad', trustIds: this.controller.stateOf('operationalCredentials').fabrics.map(fingerprint) },
       peers: this.deviceStatus(),
     };
@@ -191,13 +202,14 @@ class KeypadPlatform extends MatterbridgeDynamicPlatform {
   async configure(path, body) {
     if (path === 'settings') {
       if (!validSettings(body.settings)) throw new Error('Vérifie le périphérique et les délais du clavier.');
-      const settings = { ...body.settings };
+      const settings = { beepEnabled: this.store.data.settings.beepEnabled, ...body.settings };
       delete settings.deviceIdentity;
       if (settings.usbEnabled && numberedDevice(settings.devicePath)) {
         settings.deviceIdentity = await identifyKeypad(settings.devicePath);
       }
       this.engine.clearAll();
       await this.store.update((data) => ({ ...data, settings }));
+      this.startKeyBeep();
       await this.usb.start(this.store.data.settings);
       return;
     }
@@ -280,6 +292,7 @@ class KeypadPlatform extends MatterbridgeDynamicPlatform {
 
   async onShutdown(reason) {
     this.closing = true;
+    this.keyBeep?.stop();
     try { await this.usb?.stop(); await this.engine?.stop(); await this.refreshing; await this.store?.queue; await this.controller?.close(); }
     finally { await super.onShutdown(reason); }
   }
