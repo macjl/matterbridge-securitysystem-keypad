@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.0-beta.3
+
+- Add optional local audio feedback for USB key presses. The feature starts disabled and uses the default ALSA output on Linux amd64 and arm64.
+- Bundle the playback backend so the feature works in a stock Matterbridge container with audio device access.
+
 ## 0.2.0-beta.2
 
 - Ship precompiled Linux amd64 and arm64 USB modules in the npm package.

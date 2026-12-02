@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/macjl/matterbridge-securitysystem-keypad/actions/workflows/ci.yml/badge.svg)](https://github.com/macjl/matterbridge-securitysystem-keypad/actions/workflows/ci.yml)
 
-**Beta 0.2.0-beta.2 · Apache-2.0 · Matterbridge ≥ 3.11.2 · Node.js 24 recommended**
+**Beta 0.2.0-beta.3 · Apache-2.0 · Matterbridge ≥ 3.11.2 · Node.js 24 recommended**
 
 A web keypad and optional Linux USB keypad that authorize local PINs and send Matter commands directly to paired devices.
 
@@ -27,8 +27,7 @@ Pass a dedicated keypad using a mapping such as `--device /dev/input/by-id/DEVIC
 
 Discovery prefers stable Linux aliases under `/dev/input/by-id` or `/dev/input/by-path`. A manually mapped `/dev/input/alarm-keypad` works inside Docker. If you select a numbered `/dev/input/eventN` path, the keypad must be connected when you save it so the plugin can verify its identity on subsequent opens.
 
-The reader supports 32-bit and 64-bit Linux evdev records, ignores held-key repeats, and clears input after disconnect or loss of synchronization. The web keypad remains available when the USB device is absent. Reconnecting USB may require recreating the container so Docker can pass through the new device node. Physical testing with a dedicated USB keypad is still pending.
-
+The reader supports 32-bit and 64-bit Linux evdev records, ignores held-key repeats, and clears input after disconnect or loss of synchronization. The web keypad remains available when the USB device is absent. Reconnecting USB may require recreating the container so Docker can pass through the new device node. USB input and key press audio were tested with a dedicated Tenkey Keyboard on Linux arm64.
 
 In **Settings**, enable **Beep on each USB key press** for immediate local feedback. It is off by default. On Linux amd64 and arm64 the packaged keypad plays a short tone through the default ALSA output using its bundled backend. In Docker, pass through the sound device (for example `--device /dev/snd`). The beep is independent of Matter, the Audio plugin, and PIN validation. If the output is unavailable or busy, keypad entry still works. The web keypad works on systems without ALSA.
 
