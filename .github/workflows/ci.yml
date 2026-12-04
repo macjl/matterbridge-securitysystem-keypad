@@ -44,7 +44,7 @@ jobs:
           mkdir -p dist
           archive=$(npm pack --pack-destination dist --quiet)
           PACKAGE_ARCHIVE="$PWD/dist/$archive" sh test/run-package.sh amd64 arm64
-      - uses: actions/upload-artifact@v7.0.0
+      - uses: actions/upload-artifact@v7.0.2
         with:
           name: npm-archive
           path: dist/*.tgz
