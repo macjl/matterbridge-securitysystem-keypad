@@ -14,7 +14,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7.0.1
-      - uses: actions/setup-node@v7.1.0
+      - uses: actions/setup-node@v7.2.0
         with:
           node-version: '24'
           cache: npm
@@ -27,7 +27,7 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7.0.1
-      - uses: actions/setup-node@v7.1.0
+      - uses: actions/setup-node@v7.2.0
         with:
           node-version: '24'
       - uses: docker/setup-qemu-action@v4
@@ -44,7 +44,7 @@ jobs:
           mkdir -p dist
           archive=$(npm pack --pack-destination dist --quiet)
           PACKAGE_ARCHIVE="$PWD/dist/$archive" sh test/run-package.sh amd64 arm64
-      - uses: actions/upload-artifact@v7.0.0
+      - uses: actions/upload-artifact@v7.0.2
         with:
           name: npm-archive
           path: dist/*.tgz
